@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+    <meta http-equiv="X-UA-Compatible" content="ie=edge">
+    {{includefile '/bootstrap/css/page_common.css'}}
+    <title>WLED Manager</title>
+    <style>
+        .wled-section { margin-top: 1.5rem; }
+        .wled-table td, .wled-table th { vertical-align: middle; padding: .35rem .5rem; }
+        .wled-table input[type=number] { width: 5.5rem; }
+        .wled-table input[type=text] { min-width: 8rem; }
+        .wled-dot { display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; margin-right: .35rem; }
+        .wled-on { background: #2e7d32; } .wled-off { background: #b71c1c; } .wled-poll { background: #f9a825; }
+        #wled-msg { min-height: 1.5rem; }
+        .wled-muted { color: #777; font-size: .85rem; }
+    </style>
+</head>
+<body class="body homeseer-skin">
+{{includefile 'header.html'}}
+{{includefile 'navbar.html'}}
+<div class="container">
+    <h2 class="mt-3">WLED Manager</h2>
+    <div id="wled-msg"></div>
+
+    <!-- ===================== Controllers ===================== -->
+    <div class="wled-section">
+        <h4>Controllers</h4>
+        <table class="table table-sm wled-table">
+            <thead><tr><th>Status</th><th>Name</th><th>Address</th><th title="WLED preset ID that HomeSeer presets are saved into when they have no ID of their own">Default WLED preset ID</th><th></th></tr></thead>
+            <tbody id="wled-devices"></tbody>
+        </table>
+        <form class="form-inline" onsubmit="wled.addDevice(); return false;">
+            <input id="wled-new-host" class="form-control form-control-sm mr-2" placeholder="IP address, e.g. 192.168.1.50">
+            <button class="btn btn-sm btn-primary" type="submit">Add controller</button>
+        </form>
+        <div class="wled-muted mt-1">
+            Green: live updates over WebSocket. Yellow: reachable, polling. Red: offline.
+        </div>
+    </div>
+
+    <!-- ===================== Segments ===================== -->
+    <div class="wled-section">
+        <h4>Segments
+            <select id="wled-device-pick" class="form-control form-control-sm d-inline-block w-auto ml-2" onchange="wled.loadDevice()"></select>
+        </h4>
+        <div id="wled-device-info" class="wled-muted"></div>
+        <table class="table table-sm wled-table">
+            <thead><tr><th>ID</th><th>Name</th><th>Start</th><th>Stop</th><th>Grouping</th><th>Spacing</th><th>Offset</th><th>On</th><th>Brightness</th><th>Reverse</th><th></th></tr></thead>
+            <tbody id="wled-segments"></tbody>
+        </table>
+        <form class="form-inline" onsubmit="wled.addSegment(); return false;">
+            <input id="wled-seg-name" type="text" class="form-control form-control-sm mr-2" placeholder="Name (optional)">
+            <input id="wled-seg-start" type="number" min="0" class="form-control form-control-sm mr-2" placeholder="Start">
+            <input id="wled-seg-stop" type="number" min="1" class="form-control form-control-sm mr-2" placeholder="Stop">
+            <button class="btn btn-sm btn-primary" type="submit">Add segment</button>
+        </form>
+        <div class="wled-muted mt-1">Stop is the first LED <em>after</em> the segment (WLED's convention), so 0 to 30 covers LEDs 0-29.</div>
+    </div>
+
+    <!-- ===================== Presets ===================== -->
+    <div class="wled-section">
+        <h4>HomeSeer presets</h4>
+        <div class="wled-muted mb-2">
+            A HomeSeer preset stores the current segments of the selected controller.
+            <b>Apply</b> (or picking it on the HomeSeer Preset feature) sends it to the controller and saves it into its
+            WLED preset ID, replacing whatever that ID held, and the controller then shows that preset ID as active.
+            Leave a preset's ID empty to use the controller's default ID above (for example 1 for every preset).
+            With no ID anywhere, Apply only sends the layout and saves nothing on the controller.
+            <b>Save to WLED</b> stores it in the slot without changing what the lights show.
+        </div>
+        <table class="table table-sm wled-table">
+            <thead><tr><th>Name</th><th>Segments</th><th>WLED preset ID</th><th>Brightness</th><th>On/Off</th><th>Auto-save to WLED</th><th>Last saved to WLED</th><th></th></tr></thead>
+            <tbody id="wled-presets"></tbody>
+        </table>
+        <div class="card"><div class="card-body">
+            <h6>Save current segments as a new HomeSeer preset</h6>
+            <form class="form-inline" onsubmit="wled.savePreset(); return false;">
+                <input id="wled-p-name" type="text" class="form-control form-control-sm mr-2 mb-1" placeholder="Preset name">
+                <input id="wled-p-slot" type="number" min="1" max="250" class="form-control form-control-sm mr-2 mb-1" placeholder="WLED ID or default" oninput="wled.slotHint('wled-p-slot','wled-p-slot-hint')">
+                <label class="mr-2 mb-1"><input id="wled-p-bri" type="checkbox" checked class="mr-1">Brightness</label>
+                <label class="mr-2 mb-1"><input id="wled-p-on" type="checkbox" checked class="mr-1">On/Off</label>
+                <label class="mr-2 mb-1"><input id="wled-p-auto" type="checkbox" class="mr-1">Auto-save to WLED</label>
+                <label class="mr-2 mb-1"><input id="wled-p-push" type="checkbox" class="mr-1">Save to WLED now</label>
+                <button class="btn btn-sm btn-primary mb-1" type="submit">Save preset</button>
+            </form>
+            <div id="wled-p-slot-hint" class="wled-muted"></div>
+        </div></div>
+        <div class="wled-muted mt-2" id="wled-wled-presets"></div>
+    </div>
+</div>
+{{includefile 'bootstrap/js/page_common.js'}}
+<script>
+var wled = (function () {
+    var state = { devices: [], presets: [], current: null, detail: null };
+
+    function esc(s) {
+        return String(s === undefined || s === null ? '' : s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function msg(text, isError) {
+        var el = document.getElementById('wled-msg');
+        el.className = text ? ('alert py-1 ' + (isError ? 'alert-danger' : 'alert-success')) : '';
+        el.textContent = text || '';
+        if (text && !isError) setTimeout(function () { if (el.textContent === text) msg(''); }, 4000);
+    }
+
+    function call(action, args) {
+        var body = Object.assign({ action: action }, args || {});
+        return fetch(window.location.pathname, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: 'json=' + encodeURIComponent(JSON.stringify(body))
+        }).then(function (r) { return r.text(); }).then(function (t) {
+            var res;
+            try { res = JSON.parse(t); } catch (e) { throw new Error('Unexpected reply from HomeSeer'); }
+            if (!res.ok) throw new Error(res.error || 'Failed');
+            return res.result;
+        }).catch(function (e) { msg(e.message, true); throw e; });
+    }
+
+    function refresh() {
+        return call('list').then(function (r) {
+            state.devices = r.devices; state.presets = r.presets;
+            renderDevices();
+            if (!state.current && state.devices.length) state.current = state.devices[0].key;
+            if (state.current && !state.devices.some(function (d) { return d.key === state.current; }))
+                state.current = state.devices.length ? state.devices[0].key : null;
+            renderPicker();
+            renderPresets();
+            if (state.current) return loadDevice(true);
+            document.getElementById('wled-segments').innerHTML = '';
+        });
+    }
+
+    function renderDevices() {
+        var rows = state.devices.map(function (d) {
+            var cls = d.live ? 'wled-on' : (d.online ? 'wled-poll' : 'wled-off');
+            var txt = d.live ? 'Live' : (d.online ? 'Polling' : 'Offline');
+            return '<tr><td><span class="wled-dot ' + cls + '"></span>' + txt + '</td>' +
+                '<td><input type="text" class="form-control form-control-sm" id="dn-' + esc(d.key) + '" value="' + esc(d.name) + '"></td>' +
+                '<td><input type="text" class="form-control form-control-sm" id="dh-' + esc(d.key) + '" value="' + esc(d.host) + '"></td>' +
+                '<td><input type="number" min="1" max="250" class="form-control form-control-sm" id="ds-' + esc(d.key) + '" value="' + esc(d.defaultSlot) + '" placeholder="none"></td>' +
+                '<td class="text-nowrap"><button class="btn btn-sm btn-outline-primary mr-1" onclick="wled.updateDevice(\'' + esc(d.key) + '\')">Save</button>' +
+                '<a class="btn btn-sm btn-outline-secondary mr-1" target="_blank" href="http://' + esc(d.host) + '/">Open WLED</a>' +
+                '<button class="btn btn-sm btn-outline-danger" onclick="wled.removeDevice(\'' + esc(d.key) + '\')">Remove</button></td></tr>';
+        });
+        document.getElementById('wled-devices').innerHTML = rows.join('') ||
+            '<tr><td colspan="5" class="wled-muted">No controllers yet. Add one by IP address below.</td></tr>';
+    }
+
+    function renderPicker() {
+        document.getElementById('wled-device-pick').innerHTML = state.devices.map(function (d) {
+            return '<option value="' + esc(d.key) + '"' + (d.key === state.current ? ' selected' : '') + '>' + esc(d.name) + '</option>';
+        }).join('');
+    }
+
+    function loadDevice(keepSelection) {
+        if (!keepSelection) state.current = document.getElementById('wled-device-pick').value;
+        renderPresets();
+        if (!state.current) return Promise.resolve();
+        return call('getDevice', { key: state.current }).then(renderDetail);
+    }
+
+    function renderDetail(d) {
+        state.detail = d;
+        document.getElementById('wled-device-info').textContent =
+            (d.ledCount ? d.ledCount + ' LEDs' : '') + (d.maxSeg ? ', up to ' + d.maxSeg + ' segments' : '') +
+            (d.version ? ', WLED ' + d.version : '') + (d.on ? ', on at ' + Math.round((d.bri || 0) * 100 / 255) + '%' : ', off');
+        var rows = (d.segments || []).map(function (s) {
+            var id = s.id;
+            function num(k, min, max) {
+                return '<input type="number" class="form-control form-control-sm" id="s' + id + '-' + k + '" value="' + esc(s[k]) + '"' +
+                    (min !== undefined ? ' min="' + min + '"' : '') + (max !== undefined ? ' max="' + max + '"' : '') + '>';
+            }
+            function chk(k) { return '<input type="checkbox" id="s' + id + '-' + k + '"' + (s[k] ? ' checked' : '') + '>'; }
+            return '<tr><td>' + id + '</td>' +
+                '<td><input type="text" class="form-control form-control-sm" id="s' + id + '-n" value="' + esc(s.n) + '"></td>' +
+                '<td>' + num('start', 0) + '</td><td>' + num('stop', 1) + '</td>' +
+                '<td>' + num('grp', 1, 255) + '</td><td>' + num('spc', 0, 255) + '</td><td>' + num('of') + '</td>' +
+                '<td>' + chk('on') + '</td><td>' + num('bri', 0, 255) + '</td><td>' + chk('rev') + '</td>' +
+                '<td class="text-nowrap"><button class="btn btn-sm btn-outline-primary mr-1" onclick="wled.setSegment(' + id + ')">Save</button>' +
+                '<button class="btn btn-sm btn-outline-danger" onclick="wled.deleteSegment(' + id + ')">Delete</button></td></tr>';
+        });
+        document.getElementById('wled-segments').innerHTML = rows.join('');
+        var wp = d.wledPresets || {};
+        var names = Object.keys(wp).map(function (k) { return k + ': ' + wp[k]; });
+        document.getElementById('wled-wled-presets').textContent =
+            names.length ? 'Presets on this controller now: ' + names.join(', ') : 'This controller has no presets saved.';
+        slotHint('wled-p-slot', 'wled-p-slot-hint');
+    }
+
+    function renderPresets() {
+        var list = state.presets.filter(function (p) { return p.deviceKey === state.current; });
+        var rows = list.map(function (p) {
+            var segs = (p.segments || []).map(function (s) { return (s.n ? s.n : 'Seg ' + s.id) + ' ' + s.start + '-' + s.stop; }).join(', ');
+            var pushed = p.pushedUtc ? new Date(p.pushedUtc).toLocaleString() : 'never';
+            return '<tr><td><input type="text" class="form-control form-control-sm" id="p' + p.id + '-name" value="' + esc(p.name) + '"></td>' +
+                '<td class="wled-muted" title="' + esc(segs) + '">' + p.segmentCount + '</td>' +
+                '<td><input type="number" min="1" max="250" class="form-control form-control-sm" id="p' + p.id + '-slot" value="' + esc(p.wledPresetId) + '" placeholder="default"></td>' +
+                '<td><input type="checkbox" id="p' + p.id + '-bri"' + (p.includeBrightness ? ' checked' : '') + '></td>' +
+                '<td><input type="checkbox" id="p' + p.id + '-on"' + (p.includeOnOff ? ' checked' : '') + '></td>' +
+                '<td><input type="checkbox" id="p' + p.id + '-auto"' + (p.autoPush ? ' checked' : '') + '></td>' +
+                '<td class="wled-muted">' + esc(pushed) + '</td>' +
+                '<td class="text-nowrap">' +
+                '<button class="btn btn-sm btn-success mr-1" onclick="wled.applyPreset(' + p.id + ')">Apply</button>' +
+                '<button class="btn btn-sm btn-outline-primary mr-1" onclick="wled.updatePreset(' + p.id + ')">Save changes</button>' +
+                '<button class="btn btn-sm btn-outline-primary mr-1" onclick="wled.recapture(' + p.id + ')" title="Replace the stored segments with what the controller shows now">Re-capture</button>' +
+                '<button class="btn btn-sm btn-outline-primary mr-1" onclick="wled.pushPreset(' + p.id + ')">Save to WLED</button>' +
+                '<button class="btn btn-sm btn-outline-danger" onclick="wled.deletePreset(' + p.id + ',' + (p.wledPresetId ? 'true' : 'false') + ')">Delete</button>' +
+                '</td></tr>';
+        });
+        document.getElementById('wled-presets').innerHTML = rows.join('') ||
+            '<tr><td colspan="8" class="wled-muted">No HomeSeer presets for this controller yet.</td></tr>';
+    }
+
+    function slotHint(inputId, hintId) {
+        var v = document.getElementById(inputId).value;
+        var hint = document.getElementById(hintId);
+        var dev = state.devices.filter(function (d) { return d.key === state.current; })[0];
+        if (!v && dev && dev.defaultSlot) v = String(dev.defaultSlot);
+        if (!v) { hint.textContent = 'No WLED preset ID: Apply will only send the layout.'; return; }
+        var wp = (state.detail && state.detail.wledPresets) || {};
+        var users = state.presets.filter(function (p) { return p.deviceKey === state.current && String(p.wledPresetId) === String(v); })
+            .map(function (p) { return p.name; });
+        var parts = [];
+        if (wp[v]) parts.push('WLED preset ' + v + ' currently holds "' + wp[v] + '" and will be overwritten.');
+        else parts.push('WLED preset ' + v + ' is empty.');
+        if (users.length) parts.push('Also used by HomeSeer preset(s): ' + users.join(', ') + '.');
+        hint.textContent = parts.join(' ');
+    }
+
+    function val(id) { return document.getElementById(id).value; }
+    function checked(id) { return document.getElementById(id).checked; }
+    function intOrNull(v) { return v === '' ? null : parseInt(v, 10); }
+
+    return {
+        refresh: refresh,
+        loadDevice: function () { return loadDevice(false); },
+        slotHint: slotHint,
+        addDevice: function () {
+            var host = val('wled-new-host');
+            msg('Contacting ' + host + '...');
+            call('addDevice', { host: host }).then(function (r) {
+                state.current = r.key; document.getElementById('wled-new-host').value = '';
+                msg('Added ' + r.name + '. HomeSeer device created.');
+                setTimeout(refresh, 1500);
+            });
+        },
+        updateDevice: function (key) {
+            call('updateDevice', { key: key, host: val('dh-' + key), name: val('dn-' + key), defaultSlot: val('ds-' + key) })
+                .then(function () { msg('Saved.'); setTimeout(refresh, 1500); });
+        },
+        removeDevice: function (key) {
+            if (!confirm('Remove this controller, its HomeSeer device and its HomeSeer presets? Nothing on the controller itself is changed.')) return;
+            call('removeDevice', { key: key }).then(function () { msg('Removed.'); state.current = null; refresh(); });
+        },
+        setSegment: function (id) {
+            var seg = {
+                id: id, n: val('s' + id + '-n'),
+                start: intOrNull(val('s' + id + '-start')), stop: intOrNull(val('s' + id + '-stop')),
+                grp: intOrNull(val('s' + id + '-grp')), spc: intOrNull(val('s' + id + '-spc')), of: intOrNull(val('s' + id + '-of')),
+                on: checked('s' + id + '-on'), bri: intOrNull(val('s' + id + '-bri')), rev: checked('s' + id + '-rev')
+            };
+            call('setSegment', { key: state.current, seg: seg }).then(function (d) { renderDetail(d); msg('Segment ' + id + ' updated.'); });
+        },
+        addSegment: function () {
+            var seg = { n: val('wled-seg-name'), start: intOrNull(val('wled-seg-start')), stop: intOrNull(val('wled-seg-stop')) };
+            call('addSegment', { key: state.current, seg: seg }).then(function (d) {
+                renderDetail(d); msg('Segment added.');
+                ['wled-seg-name', 'wled-seg-start', 'wled-seg-stop'].forEach(function (i) { document.getElementById(i).value = ''; });
+            });
+        },
+        deleteSegment: function (id) {
+            if (!confirm('Delete segment ' + id + ' on the controller?')) return;
+            call('deleteSegment', { key: state.current, id: id }).then(function (d) { renderDetail(d); msg('Segment deleted.'); });
+        },
+        savePreset: function () {
+            call('savePreset', {
+                key: state.current, name: val('wled-p-name'), wledPresetId: val('wled-p-slot'),
+                includeBrightness: checked('wled-p-bri'), includeOnOff: checked('wled-p-on'),
+                autoPush: checked('wled-p-auto'), pushNow: checked('wled-p-push'), capture: true
+            }).then(function (p) {
+                msg('Saved "' + p.name + '".'); document.getElementById('wled-p-name').value = ''; refresh();
+            });
+        },
+        updatePreset: function (id) {
+            call('savePreset', {
+                id: id, key: state.current, name: val('p' + id + '-name'), wledPresetId: val('p' + id + '-slot'),
+                includeBrightness: checked('p' + id + '-bri'), includeOnOff: checked('p' + id + '-on'),
+                autoPush: checked('p' + id + '-auto'), capture: false
+            }).then(function (p) { msg('Saved "' + p.name + '".'); refresh(); });
+        },
+        recapture: function (id) {
+            if (!confirm('Replace this preset\'s segments with what the controller is showing now?')) return;
+            call('recapturePreset', { id: id }).then(function (p) { msg('Re-captured "' + p.name + '".'); refresh(); });
+        },
+        applyPreset: function (id) {
+            call('applyPreset', { id: id }).then(function () { msg('Applied.'); setTimeout(function () { loadDevice(true); }, 500); });
+        },
+        pushPreset: function (id) {
+            call('pushPreset', { id: id }).then(function (p) {
+                msg('Saved "' + p.name + '" to WLED preset ' + p.wledPresetId + '.'); setTimeout(refresh, 1200);
+            });
+        },
+        deletePreset: function (id, hasSlot) {
+            if (!confirm('Delete this HomeSeer preset?')) return;
+            var fromWled = hasSlot && confirm('Also delete its preset slot on the WLED controller? (Cancel keeps the WLED preset.)');
+            call('deletePreset', { id: id, deleteFromWled: fromWled }).then(function () { msg('Deleted.'); refresh(); });
+        }
+    };
+})();
+document.addEventListener('DOMContentLoaded', function () { wled.refresh(); });
+</script>
+</body>
+</html>
