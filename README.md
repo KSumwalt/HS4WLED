@@ -1,4 +1,4 @@
-# WLED plugin for HomeSeer 4 (v0.2.0)
+# WLED plugin for HomeSeer 4 (v0.2.1)
 
 Controls WLED LED controllers from HomeSeer 4: on/off, brightness, segments, and
 segment layouts stored as presets in HomeSeer. Changes made elsewhere (WLED app,
@@ -6,16 +6,28 @@ Node-RED, buttons, other integrations) show up in HomeSeer right away.
 
 ## Install
 
-1. Stop nothing; HomeSeer can stay running.
-2. Copy into the HomeSeer folder (the one that holds `HSConsole.exe`, e.g. `C:\Program Files (x86)\HomeSeer HS4`):
-   - `HSPI_WLED.exe` and `HSPI_WLED.exe.config` into the HomeSeer folder itself
-   - the `html\WLED` folder into HomeSeer's `html` folder, so you end up with `html\WLED\wled.html`
-3. `PluginSdk.dll`, `HSCF.dll` and `Newtonsoft.Json.dll` are already in the HomeSeer folder.
-   The copies in `libs-if-missing\` are only for an install that somehow lacks them; don't overwrite newer ones.
-4. In HomeSeer: Plugins > Manage, find **WLED** and enable it.
-5. Plugins > WLED > **WLED Manager**: add each controller by IP address.
+The zip mirrors the HomeSeer 4 folder, so its contents go straight into it:
 
-On Linux HS4, same layout; the plugin runs under Mono like other HS4 plugins.
+```
+HSPI_WLED.exe            -> HomeSeer folder (next to the other HSPI_*.exe plugins)
+HSPI_WLED.exe.config     -> HomeSeer folder
+Bin\WLED\*.dll           -> HomeSeer folder\Bin\WLED
+html\WLED\wled.html      -> HomeSeer folder\html\WLED
+```
+
+1. Find the HomeSeer folder: the one that holds the other plugins' `HSPI_*.exe` files and the
+   `Bin`, `Data` and `html` folders (on Windows usually `C:\Program Files (x86)\HomeSeer HS4`).
+2. Unzip and copy everything inside `WLED-HS4-<version>` into that folder, merging folders.
+3. In HomeSeer go to Plugins > Manage. If WLED isn't listed, restart HomeSeer once.
+   Enable **WLED**.
+4. Plugins > WLED > **WLED Manager**: add each controller by IP address.
+
+`Data\WLED\wled.json` (controllers and HomeSeer presets) is created by the plugin on first save.
+Settings are kept in `Config\WLED.ini` by HomeSeer.
+
+To upgrade: disable the plugin, copy the new files over the old ones, enable it again.
+
+On Linux HS4 the layout is the same; the plugin runs under Mono like other HS4 plugins.
 
 ## What you get in HomeSeer
 
