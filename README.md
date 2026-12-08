@@ -1,4 +1,4 @@
-# WLED plugin for HomeSeer 4 (v0.2.1)
+# WLED plugin for HomeSeer 4 (v0.3.0)
 
 Controls WLED LED controllers from HomeSeer 4: on/off, brightness, segments, and
 segment layouts stored as presets in HomeSeer. Changes made elsewhere (WLED app,
@@ -37,11 +37,30 @@ One device per controller, located in "WLED", with these features:
 |---|---|---|
 | Light | 0 = Off, 1-100 = brightness %, 255 = On (last level) | Off/On buttons and a dim slider. |
 | Segment N - name | same as Light | One per WLED segment, created automatically as segments appear. A removed segment's feature shows "Not present" and is kept so events using it don't break. |
+| Segment N - name Effect | effect id | Drop-down of the effects read from the controller. |
+| Segment N - name Speed / Intensity | 0-255 | Effect speed and intensity sliders. |
+| Segment N - name Color | color picker | Primary color of the segment. |
+| Timed Light | 0 = Off, 1 = running | Start / Off buttons. While running the status shows the time left. |
+| Timed Light Duration | 1-255 minutes | |
+| Timed Light Mode | 0 Instant, 1 Fade, 2 Color fade, 3 Sunrise | |
+| Timed Light Target Brightness | 0-100 % | Brightness at the end of the timer; 0 ends with the light off. |
+| Sensor name | number (or text) | One per reading from WLED usermods (temperature, PIR, light, etc.), created when the controller first reports it. |
 | WLED Preset | 0 = None, else preset ID | Lists the presets stored on the controller and shows which is active. Select one to load it. |
 | HomeSeer Preset | 0 = None, else HomeSeer preset number | Lists the HomeSeer presets for this controller. Select one to apply it. |
 | Connection | 0 = Offline, 1 = Online | |
 
 All of these work in HomeSeer events like any other device.
+
+## WLED Manager page
+
+- **Controllers**: add by IP, rename, change address, default WLED preset ID.
+- **Segments**: one card per segment with name, start/stop, grouping, spacing, offset,
+  On / Reverse direction / Mirror checkboxes, brightness, effect, speed, intensity, palette
+  and the three segment colors. Add and delete segments.
+- **Timed Light**: duration, mode and target brightness, with Start and Stop.
+- **Sensors**: current readings from the controller's usermods.
+- **HomeSeer presets**: see below. Presets capture effects, colors, palettes, speed and
+  intensity along with the segment layout.
 
 ## HomeSeer presets and WLED preset IDs
 
@@ -89,5 +108,5 @@ If the WebSocket can't be opened it polls `/json/si` (interval in plugin setting
 
 ```
 dotnet build src/HSPI_WLED -c Release      # targets .NET Framework 4.6.2, builds on Windows or Linux
-dotnet run --project tests/WledSim         # 35 checks against a simulated WLED controller
+dotnet run --project tests/WledSim         # 51 checks against a simulated WLED controller
 ```

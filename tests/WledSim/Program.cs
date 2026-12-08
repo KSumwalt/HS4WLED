@@ -97,6 +97,41 @@ await conn.PostStateAsync(WledCommands.MasterControl(0));
 await conn.PostStateAsync(WledCommands.SegmentControl(0, 255));
 Check((bool)sim.State["on"], "turning a segment on turns the whole strip on");
 
+// ---- effects, colors, speed, intensity, mirror
+Check(await WaitFor(() => conn.Effects.Count > 0 && conn.Palettes.Count > 0), "effect and palette lists loaded from the controller");
+Check(!conn.Effects.ContainsKey(4) && !conn.Effects.ContainsKey(6) && conn.Effects[5] == "Rainbow", "reserved effect ids left out, ids kept");
+await conn.PostStateAsync(WledCommands.SegmentEdit(JObject.Parse(@"{""id"":0,""fx"":5,""sx"":200,""ix"":30,""pal"":3,""mi"":true,""rev"":true,""col"":[""#FF0000"",""00ff00"",[0,0,255]]}"), conn.Info));
+var s0 = (JObject)((JArray)sim.State["seg"])[0];
+Check((int)s0["fx"] == 5 && (int)s0["sx"] == 200 && (int)s0["ix"] == 30 && (int)s0["pal"] == 3, "segment effect, speed, intensity and palette set");
+Check((bool)s0["mi"] && (bool)s0["rev"], "segment mirror and reverse set");
+Check(WledCommands.PrimaryHex(s0) == "ff0000" && WledCommands.ToHex(((JArray)s0["col"])[1]) == "00ff00" && WledCommands.ToHex(((JArray)s0["col"])[2]) == "0000ff", "three segment colors set from hex and arrays");
+await conn.PostStateAsync(WledCommands.SegmentColor(0, "#336699"));
+s0 = (JObject)((JArray)sim.State["seg"])[0];
+Check(WledCommands.PrimaryHex(s0) == "336699" && WledCommands.ToHex(((JArray)s0["col"])[1]) == "00ff00", "HS color picker changes primary color only");
+await conn.PostStateAsync(WledCommands.SegmentValue(0, "sx", 999));
+Check((int)((JArray)sim.State["seg"])[0]["sx"] == 255, "speed clamped to 255");
+try { WledCommands.SegmentEdit(JObject.Parse(@"{""id"":0,""col"":[""nothex""]}"), conn.Info); Check(false, "bad color rejected"); }
+catch (ArgumentException) { Check(true, "bad color rejected"); }
+
+// ---- timed light
+await conn.PostStateAsync(WledCommands.TimerBody(durationMinutes: 15, mode: 3, targetBri: WledCommands.PercentToBri(40)));
+var nlState = (JObject)sim.State["nl"];
+Check((int)nlState["dur"] == 15 && (int)nlState["mode"] == 3 && (int)nlState["tbri"] == 102 && !(bool)nlState["on"], "timer settings saved without starting");
+await conn.PostStateAsync(WledCommands.MasterControl(0));
+await conn.PostStateAsync(WledCommands.TimerBody(on: true));
+Check((bool)sim.State["nl"]["on"] && (bool)sim.State["on"], "starting the timer turns the light on");
+Check(await WaitFor(() => WledCommands.TimerStatus(conn.State["nl"] as JObject) == "On, 15 min left"), "timer status reaches HomeSeer: " + WledCommands.TimerStatus(conn.State["nl"] as JObject));
+await conn.PostStateAsync(WledCommands.TimerBody(on: false));
+Check(!(bool)sim.State["nl"]["on"] && WledCommands.TimerStatus(conn.State["nl"] as JObject) == "", "timer stopped");
+try { WledCommands.TimerBody(durationMinutes: 0); Check(false, "timer duration 0 rejected"); } catch (ArgumentException) { Check(true, "timer duration 0 rejected"); }
+
+// ---- sensors
+var sensors = WledCommands.Sensors(conn.Info);
+Check(sensors.Count == 2, "two usermod sensors found");
+Check(sensors[0].Name == "Temperature" && sensors[0].Number == 21.5 && sensors[0].Text == "21.5°C", "temperature reading: " + sensors[0].Text);
+Check(sensors[1].Number == null && sensors[1].Text == "motion", "text sensor with HTML stripped: " + sensors[1].Text);
+Check(WledCommands.Slug("PIR sensor") == "pir_sensor", "sensor address slug");
+
 // Push with restore: lights return to what they showed before
 await conn.PostStateAsync(WledCommands.ApplyBody(p3, conn.CurrentSegmentIds()));
 var before = (JObject)conn.State.DeepClone();

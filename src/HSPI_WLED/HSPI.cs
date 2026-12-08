@@ -180,7 +180,35 @@ namespace HSPI_WLED
                     conn.PostStateAsync(WledCommands.MasterControl(ce.ControlValue)).GetAwaiter().GetResult();
                     break;
                 case Addr.Segment:
-                    conn.PostStateAsync(WledCommands.SegmentControl(parts.SegmentId, ce.ControlValue)).GetAwaiter().GetResult();
+                    JObject body;
+                    switch (parts.Sub)
+                    {
+                        case null: body = WledCommands.SegmentControl(parts.SegmentId, ce.ControlValue); break;
+                        case Addr.SegEffect: body = WledCommands.SegmentValue(parts.SegmentId, "fx", (int)ce.ControlValue); break;
+                        case Addr.SegSpeed: body = WledCommands.SegmentValue(parts.SegmentId, "sx", (int)ce.ControlValue); break;
+                        case Addr.SegIntensity: body = WledCommands.SegmentValue(parts.SegmentId, "ix", (int)ce.ControlValue); break;
+                        case Addr.SegColor:
+                            // The color picker sends its color in ControlString (hex); the value is not used.
+                            var hex = string.IsNullOrWhiteSpace(ce.ControlString)
+                                ? ((int)ce.ControlValue & 0xFFFFFF).ToString("x6") // fallback: value as 0xRRGGBB
+                                : ce.ControlString;
+                            body = WledCommands.SegmentColor(parts.SegmentId, hex);
+                            break;
+                        default: throw new InvalidOperationException("Unknown segment feature " + address);
+                    }
+                    conn.PostStateAsync(body).GetAwaiter().GetResult();
+                    break;
+                case Addr.Timer:
+                    conn.PostStateAsync(WledCommands.TimerBody(on: ce.ControlValue >= 1)).GetAwaiter().GetResult();
+                    break;
+                case Addr.TimerDuration:
+                    conn.PostStateAsync(WledCommands.TimerBody(durationMinutes: (int)ce.ControlValue)).GetAwaiter().GetResult();
+                    break;
+                case Addr.TimerMode:
+                    conn.PostStateAsync(WledCommands.TimerBody(mode: (int)ce.ControlValue)).GetAwaiter().GetResult();
+                    break;
+                case Addr.TimerBrightness:
+                    conn.PostStateAsync(WledCommands.TimerBody(targetBri: WledCommands.PercentToBri(ce.ControlValue))).GetAwaiter().GetResult();
                     break;
                 case Addr.WledPreset:
                     if (ce.ControlValue >= 1)
@@ -204,6 +232,7 @@ namespace HSPI_WLED
             conn.Log += msg => Log(ELogType.Info, msg);
             conn.StateChanged += OnStateChanged;
             conn.PresetsChanged += OnWledPresetsChanged;
+            conn.MetaChanged += OnMetaChanged;
             conn.OnlineChanged += (c, online) => SetFeatureValue(c.Key, Addr.Online, online ? 1 : 0);
             if (_connections.TryRemove(dev.Key, out var old)) old.Dispose();
             _connections[dev.Key] = conn;
@@ -226,6 +255,8 @@ namespace HSPI_WLED
                 var ps = (int?)state["ps"] ?? -1;
                 SetFeatureValue(conn.Key, Addr.WledPreset, ps > 0 ? ps : 0);
                 SyncSegments(conn);
+                SyncTimer(conn);
+                SyncSensors(conn);
             }
             catch (Exception ex)
             {

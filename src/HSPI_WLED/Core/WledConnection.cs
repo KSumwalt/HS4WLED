@@ -35,12 +35,19 @@ namespace HSPI_WLED.Core
         public JObject State { get; private set; }
         public JObject Info { get; private set; }
         public Dictionary<int, string> WledPresets { get; private set; } = new Dictionary<int, string>();
+        /// <summary>Effect names by effect id, read from /json/eff (reserved slots left out).</summary>
+        public Dictionary<int, string> Effects { get; private set; } = new Dictionary<int, string>();
+        /// <summary>Palette names by palette id, read from /json/pal.</summary>
+        public Dictionary<int, string> Palettes { get; private set; } = new Dictionary<int, string>();
+        private string _metaVersion;
         public bool Online => _online;
         public bool WebSocketConnected => _wsConnected;
 
         /// <summary>Raised with (state, info) whenever new state arrives from any source.</summary>
         public event Action<WledConnection> StateChanged;
         public event Action<WledConnection> PresetsChanged;
+        /// <summary>Raised when the effect and palette lists have been (re)loaded.</summary>
+        public event Action<WledConnection> MetaChanged;
         public event Action<WledConnection, bool> OnlineChanged;
         public event Action<string> Log;
 
@@ -112,6 +119,25 @@ namespace HSPI_WLED.Core
             }
             WledPresets = dict;
             PresetsChanged?.Invoke(this);
+        }
+
+        public async Task RefreshMetaAsync()
+        {
+            Effects = NameList(JArray.Parse(await Http.GetStringAsync(BaseUrl + "/json/eff").ConfigureAwait(false)));
+            Palettes = NameList(JArray.Parse(await Http.GetStringAsync(BaseUrl + "/json/pal").ConfigureAwait(false)));
+            MetaChanged?.Invoke(this);
+        }
+
+        private static Dictionary<int, string> NameList(JArray names)
+        {
+            var dict = new Dictionary<int, string>();
+            for (var i = 0; i < names.Count; i++)
+            {
+                var n = (string)names[i];
+                if (string.IsNullOrWhiteSpace(n) || n == "-" || n == "RSVD") continue; // reserved ids
+                dict[i] = n;
+            }
+            return dict;
         }
 
         // ------------------------------------------------------------- live loop
@@ -259,6 +285,21 @@ namespace HSPI_WLED.Core
                 if (info != null) Info = info;
             }
             StateChanged?.Invoke(this);
+
+            // Effect and palette lists: load on first contact and again after a firmware change.
+            var ver = (string)info?["ver"];
+            if (ver != null && ver != Interlocked.Exchange(ref _metaVersion, ver))
+            {
+                Task.Run(async () =>
+                {
+                    try { await RefreshMetaAsync().ConfigureAwait(false); }
+                    catch (Exception ex)
+                    {
+                        _metaVersion = null; // try again on the next state message
+                        Log?.Invoke($"{Host}: could not read effect list ({ex.GetBaseException().Message})");
+                    }
+                });
+            }
 
             var pmt = (long?)info?["fs"]?["pmt"];
             if (pmt.HasValue && pmt.Value != Interlocked.Exchange(ref _lastPmt, pmt.Value))

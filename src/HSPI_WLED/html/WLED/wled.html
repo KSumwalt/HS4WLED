@@ -15,12 +15,23 @@
         .wled-on { background: #2e7d32; } .wled-off { background: #b71c1c; } .wled-poll { background: #f9a825; }
         #wled-msg { min-height: 1.5rem; }
         .wled-muted { color: #777; font-size: .85rem; }
+        /* HomeSeer's MDB theme hides native checkboxes unless they follow its label markup; show ours plainly. */
+        .wled-root input[type="checkbox"] { position: static !important; opacity: 1 !important; pointer-events: auto !important;
+            visibility: visible !important; left: auto !important; width: 1.1rem; height: 1.1rem; margin: 0 .3rem 0 0; vertical-align: middle; }
+        .wled-seg { border: 1px solid #ddd; border-radius: .3rem; padding: .6rem .8rem; margin-bottom: .6rem; }
+        .wled-seg label { font-size: .8rem; color: #555; margin-bottom: 0; display: block; }
+        .wled-seg .wled-check { display: inline-flex; align-items: center; font-size: .9rem; color: inherit; margin-right: 1rem; }
+        .wled-seg input[type=number] { width: 5.5rem; }
+        .wled-seg input[type=range] { width: 9rem; vertical-align: middle; }
+        .wled-seg input[type=color] { width: 2.6rem; height: 1.9rem; padding: 0 .1rem; border: 1px solid #ccc; }
+        .wled-seg .wled-field { display: inline-block; margin: 0 .8rem .4rem 0; vertical-align: bottom; }
+        .wled-val { display: inline-block; min-width: 2rem; font-size: .8rem; color: #555; }
     </style>
 </head>
 <body class="body homeseer-skin">
 {{includefile 'header.html'}}
 {{includefile 'navbar.html'}}
-<div class="container">
+<div class="container wled-root">
     <h2 class="mt-3">WLED Manager</h2>
     <div id="wled-msg"></div>
 
@@ -46,10 +57,7 @@
             <select id="wled-device-pick" class="form-control form-control-sm d-inline-block w-auto ml-2" onchange="wled.loadDevice()"></select>
         </h4>
         <div id="wled-device-info" class="wled-muted"></div>
-        <table class="table table-sm wled-table">
-            <thead><tr><th>ID</th><th>Name</th><th>Start</th><th>Stop</th><th>Grouping</th><th>Spacing</th><th>Offset</th><th>On</th><th>Brightness</th><th>Reverse</th><th></th></tr></thead>
-            <tbody id="wled-segments"></tbody>
-        </table>
+        <div id="wled-segments" class="mt-2"></div>
         <form class="form-inline" onsubmit="wled.addSegment(); return false;">
             <input id="wled-seg-name" type="text" class="form-control form-control-sm mr-2" placeholder="Name (optional)">
             <input id="wled-seg-start" type="number" min="0" class="form-control form-control-sm mr-2" placeholder="Start">
@@ -57,6 +65,36 @@
             <button class="btn btn-sm btn-primary" type="submit">Add segment</button>
         </form>
         <div class="wled-muted mt-1">Stop is the first LED <em>after</em> the segment (WLED's convention), so 0 to 30 covers LEDs 0-29.</div>
+    </div>
+
+    <!-- ===================== Timed Light ===================== -->
+    <div class="wled-section">
+        <h4>Timed Light</h4>
+        <div class="wled-muted mb-2">WLED's timer: turns the light on, then goes to the target brightness over the duration.
+            Target brightness 0% means the light ends up off.</div>
+        <div class="wled-seg" id="wled-timer">
+            <span class="wled-field"><label>Duration (minutes)</label><input id="wled-t-dur" type="number" min="1" max="255" class="form-control form-control-sm"></span>
+            <span class="wled-field"><label>Mode</label>
+                <select id="wled-t-mode" class="form-control form-control-sm">
+                    <option value="0">Instant (switch at the end)</option><option value="1">Fade</option>
+                    <option value="2">Color fade</option><option value="3">Sunrise</option>
+                </select></span>
+            <span class="wled-field"><label>Target brightness</label>
+                <input id="wled-t-bri" type="range" min="0" max="100" oninput="document.getElementById('wled-t-bri-v').textContent=this.value+'%'">
+                <span class="wled-val" id="wled-t-bri-v"></span></span>
+            <span class="wled-field">
+                <button class="btn btn-sm btn-outline-primary" onclick="wled.setTimer(null)">Save settings</button>
+                <button class="btn btn-sm btn-success" onclick="wled.setTimer(true)">Start timer</button>
+                <button class="btn btn-sm btn-outline-danger" onclick="wled.setTimer(false)">Stop timer</button>
+            </span>
+            <div id="wled-t-status" class="wled-muted"></div>
+        </div>
+    </div>
+
+    <!-- ===================== Sensors ===================== -->
+    <div class="wled-section">
+        <h4>Sensors</h4>
+        <div id="wled-sensors" class="wled-muted"></div>
     </div>
 
     <!-- ===================== Presets ===================== -->
@@ -169,20 +207,44 @@ var wled = (function () {
         document.getElementById('wled-device-info').textContent =
             (d.ledCount ? d.ledCount + ' LEDs' : '') + (d.maxSeg ? ', up to ' + d.maxSeg + ' segments' : '') +
             (d.version ? ', WLED ' + d.version : '') + (d.on ? ', on at ' + Math.round((d.bri || 0) * 100 / 255) + '%' : ', off');
+        function opts(list, selected) {
+            return (list || []).map(function (o) {
+                return '<option value="' + o.id + '"' + (o.id === selected ? ' selected' : '') + '>' + esc(o.name) + '</option>';
+            }).join('');
+        }
+        function hex(c) {
+            if (!c) return '#000000';
+            if (typeof c === 'string') return '#' + c.replace('#', '').substring(0, 6);
+            return '#' + [0, 1, 2].map(function (i) { var v = (c[i] || 0).toString(16); return v.length < 2 ? '0' + v : v; }).join('');
+        }
         var rows = (d.segments || []).map(function (s) {
-            var id = s.id;
-            function num(k, min, max) {
-                return '<input type="number" class="form-control form-control-sm" id="s' + id + '-' + k + '" value="' + esc(s[k]) + '"' +
-                    (min !== undefined ? ' min="' + min + '"' : '') + (max !== undefined ? ' max="' + max + '"' : '') + '>';
+            var id = s.id, p = 's' + id + '-';
+            function num(k, label, min, max) {
+                return '<span class="wled-field"><label for="' + p + k + '">' + label + '</label><input type="number" class="form-control form-control-sm" id="' + p + k + '" value="' + esc(s[k]) + '"' +
+                    (min !== undefined ? ' min="' + min + '"' : '') + (max !== undefined ? ' max="' + max + '"' : '') + '></span>';
             }
-            function chk(k) { return '<input type="checkbox" id="s' + id + '-' + k + '"' + (s[k] ? ' checked' : '') + '>'; }
-            return '<tr><td>' + id + '</td>' +
-                '<td><input type="text" class="form-control form-control-sm" id="s' + id + '-n" value="' + esc(s.n) + '"></td>' +
-                '<td>' + num('start', 0) + '</td><td>' + num('stop', 1) + '</td>' +
-                '<td>' + num('grp', 1, 255) + '</td><td>' + num('spc', 0, 255) + '</td><td>' + num('of') + '</td>' +
-                '<td>' + chk('on') + '</td><td>' + num('bri', 0, 255) + '</td><td>' + chk('rev') + '</td>' +
-                '<td class="text-nowrap"><button class="btn btn-sm btn-outline-primary mr-1" onclick="wled.setSegment(' + id + ')">Save</button>' +
-                '<button class="btn btn-sm btn-outline-danger" onclick="wled.deleteSegment(' + id + ')">Delete</button></td></tr>';
+            function chk(k, label) {
+                return '<label class="wled-check"><input type="checkbox" id="' + p + k + '"' + (s[k] ? ' checked' : '') + '>' + label + '</label>';
+            }
+            function range(k, label, v) {
+                return '<span class="wled-field"><label for="' + p + k + '">' + label + '</label><input type="range" min="0" max="255" id="' + p + k + '" value="' + (v === undefined ? 128 : v) + '"' +
+                    ' oninput="document.getElementById(\'' + p + k + '-v\').textContent=this.value"><span class="wled-val" id="' + p + k + '-v">' + (v === undefined ? 128 : v) + '</span></span>';
+            }
+            var cols = s.col || [];
+            return '<div class="wled-seg"><div><b>Segment ' + id + '</b> <span class="wled-muted">' + (s.len !== undefined ? s.len + ' LEDs' : '') + '</span></div>' +
+                '<div>' +
+                '<span class="wled-field"><label for="' + p + 'n">Name</label><input type="text" class="form-control form-control-sm" id="' + p + 'n" value="' + esc(s.n) + '"></span>' +
+                num('start', 'Start', 0) + num('stop', 'Stop', 1) + num('grp', 'Grouping', 1, 255) + num('spc', 'Spacing', 0, 255) + num('of', 'Offset') +
+                '</div><div class="mb-2">' + chk('on', 'On') + chk('rev', 'Reverse direction') + chk('mi', 'Mirror') +
+                range('bri', 'Brightness', s.bri) + '</div><div>' +
+                '<span class="wled-field"><label for="' + p + 'fx">Effect</label><select class="form-control form-control-sm" id="' + p + 'fx">' + opts(d.effects, s.fx) + '</select></span>' +
+                range('sx', 'Speed', s.sx) + range('ix', 'Intensity', s.ix) +
+                '<span class="wled-field"><label for="' + p + 'pal">Palette</label><select class="form-control form-control-sm" id="' + p + 'pal">' + opts(d.palettes, s.pal) + '</select></span>' +
+                '<span class="wled-field"><label>Colors</label>' +
+                [0, 1, 2].map(function (i) { return '<input type="color" id="' + p + 'c' + i + '" value="' + hex(cols[i]) + '" title="' + ['Primary', 'Secondary (background)', 'Tertiary'][i] + '"> '; }).join('') +
+                '</span></div>' +
+                '<div><button class="btn btn-sm btn-outline-primary mr-1" onclick="wled.setSegment(' + id + ')">Save segment</button>' +
+                '<button class="btn btn-sm btn-outline-danger" onclick="wled.deleteSegment(' + id + ')">Delete</button></div></div>';
         });
         document.getElementById('wled-segments').innerHTML = rows.join('');
         var wp = d.wledPresets || {};
@@ -190,6 +252,26 @@ var wled = (function () {
         document.getElementById('wled-wled-presets').textContent =
             names.length ? 'Presets on this controller now: ' + names.join(', ') : 'This controller has no presets saved.';
         slotHint('wled-p-slot', 'wled-p-slot-hint');
+        renderTimer(d.timer);
+        document.getElementById('wled-sensors').innerHTML = (d.sensors && d.sensors.length)
+            ? '<table class="table table-sm wled-table"><tbody>' + d.sensors.map(function (x) {
+                return '<tr><td>' + esc(x.name) + '</td><td>' + esc(x.text) + '</td></tr>'; }).join('') + '</tbody></table>' +
+              '<div class="wled-muted">Each sensor is also a feature on the HomeSeer device, so you can use it in events.</div>'
+            : 'No sensors reported by this controller. Sensors come from WLED usermods (temperature, PIR, light, etc.) and show up here automatically.';
+    }
+
+    function renderTimer(nl) {
+        nl = nl || {};
+        var dur = document.getElementById('wled-t-dur'), mode = document.getElementById('wled-t-mode'), bri = document.getElementById('wled-t-bri');
+        if (document.activeElement !== dur) dur.value = nl.dur || 60;
+        if (document.activeElement !== mode) mode.value = String(nl.mode || 0);
+        if (document.activeElement !== bri) {
+            bri.value = Math.round((nl.tbri || 0) * 100 / 255);
+            document.getElementById('wled-t-bri-v').textContent = bri.value + '%';
+        }
+        var st = 'Timer is off.';
+        if (nl.on) st = 'Timer running' + (nl.rem > 0 ? ', ' + Math.ceil(nl.rem / 60) + ' min left' : '') + '.';
+        document.getElementById('wled-t-status').textContent = st;
     }
 
     function renderPresets() {
@@ -258,13 +340,24 @@ var wled = (function () {
             call('removeDevice', { key: key }).then(function () { msg('Removed.'); state.current = null; refresh(); });
         },
         setSegment: function (id) {
+            var p = 's' + id + '-';
             var seg = {
-                id: id, n: val('s' + id + '-n'),
-                start: intOrNull(val('s' + id + '-start')), stop: intOrNull(val('s' + id + '-stop')),
-                grp: intOrNull(val('s' + id + '-grp')), spc: intOrNull(val('s' + id + '-spc')), of: intOrNull(val('s' + id + '-of')),
-                on: checked('s' + id + '-on'), bri: intOrNull(val('s' + id + '-bri')), rev: checked('s' + id + '-rev')
+                id: id, n: val(p + 'n'),
+                start: intOrNull(val(p + 'start')), stop: intOrNull(val(p + 'stop')),
+                grp: intOrNull(val(p + 'grp')), spc: intOrNull(val(p + 'spc')), of: intOrNull(val(p + 'of')),
+                on: checked(p + 'on'), rev: checked(p + 'rev'), mi: checked(p + 'mi'),
+                bri: intOrNull(val(p + 'bri')), sx: intOrNull(val(p + 'sx')), ix: intOrNull(val(p + 'ix')),
+                fx: intOrNull(val(p + 'fx')), pal: intOrNull(val(p + 'pal')),
+                col: [val(p + 'c0'), val(p + 'c1'), val(p + 'c2')]
             };
             call('setSegment', { key: state.current, seg: seg }).then(function (d) { renderDetail(d); msg('Segment ' + id + ' updated.'); });
+        },
+        setTimer: function (on) {
+            var args = { key: state.current, dur: intOrNull(val('wled-t-dur')), mode: intOrNull(val('wled-t-mode')), tbri: intOrNull(val('wled-t-bri')) };
+            if (on !== null) args.on = on;
+            call('setTimer', args).then(function (d) {
+                renderDetail(d); msg(on === true ? 'Timer started.' : on === false ? 'Timer stopped.' : 'Timer settings saved.');
+            });
         },
         addSegment: function () {
             var seg = { n: val('wled-seg-name'), start: intOrNull(val('wled-seg-start')), stop: intOrNull(val('wled-seg-stop')) };

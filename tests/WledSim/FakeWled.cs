@@ -7,6 +7,7 @@ public class FakeWled
 {
     public readonly object Lock = new();
     public JObject State = JObject.Parse(@"{""on"":true,""bri"":128,""ps"":-1,""mainseg"":0,
+        ""nl"":{""on"":false,""dur"":60,""mode"":1,""tbri"":0,""rem"":-1},
         ""seg"":[{""id"":0,""start"":0,""stop"":60,""len"":60,""grp"":1,""spc"":0,""of"":0,""on"":true,""frz"":false,""bri"":255,""n"":"""",""col"":[[255,160,0],[0,0,0],[0,0,0]],""fx"":0,""sx"":128,""ix"":128,""pal"":0,""sel"":true,""rev"":false,""mi"":false}]}");
     public JObject Presets = JObject.Parse(@"{""0"":{}}");
     public long Pmt = 1000;
@@ -17,7 +18,10 @@ public class FakeWled
     public JObject Info() => new JObject {
         ["ver"] = "0.15.0", ["name"] = "Test Strip", ["mac"] = "AABBCCDDEEFF",
         ["leds"] = new JObject { ["count"] = 60, ["maxseg"] = 16 },
-        ["fs"] = new JObject { ["pmt"] = Pmt } };
+        ["fs"] = new JObject { ["pmt"] = Pmt },
+        ["u"] = new JObject { ["Temperature"] = new JArray(21.5, "°C"), ["PIR sensor"] = new JArray("<i>motion</i>") } };
+    public static readonly string[] EffectNames = { "Solid", "Blink", "Breathe", "Wipe", "RSVD", "Rainbow", "-" };
+    public static readonly string[] PaletteNames = { "Default", "* Random Cycle", "Party", "Ocean" };
 
     public void Apply(JObject body)
     {
@@ -29,6 +33,12 @@ public class FakeWled
                 if (p != null) { var copy = (JObject)p.DeepClone(); copy.Remove("n"); copy.Remove("ib"); copy.Remove("sb"); Apply(copy); State["ps"] = (int)body["ps"]; }
             }
             if (body["on"] != null) State["on"] = body["on"];
+            if (body["nl"] is JObject nl)
+            {
+                var cur = (JObject)State["nl"];
+                foreach (var p in nl.Properties()) cur[p.Name] = p.Value.DeepClone();
+                cur["rem"] = (bool)cur["on"] ? (int)cur["dur"] * 60 : -1;
+            }
             if (body["bri"] != null) State["bri"] = body["bri"];
             if (body["mainseg"] != null) State["mainseg"] = body["mainseg"];
             if (body["seg"] is JArray segs)
@@ -40,7 +50,17 @@ public class FakeWled
                     var existing = list.OfType<JObject>().FirstOrDefault(x => (int)x["id"] == id);
                     if (s["stop"] != null && (int)s["stop"] == 0) { existing?.Remove(); continue; }
                     if (existing == null) { existing = new JObject { ["id"] = id, ["start"] = 0, ["stop"] = 0, ["on"] = true, ["bri"] = 255, ["n"] = "", ["grp"] = 1, ["spc"] = 0, ["of"] = 0 }; list.Add(existing); }
-                    foreach (var p in s.Properties()) existing[p.Name] = p.Value.DeepClone();
+                    foreach (var p in s.Properties())
+                    {
+                        if (p.Name == "col" && existing["col"] is JArray curCol && p.Value is JArray newCol)
+                        {
+                            // WLED updates colors by position: a 1-entry col only changes the primary color.
+                            for (var i = 0; i < newCol.Count; i++)
+                                if (i < curCol.Count) curCol[i] = newCol[i].DeepClone(); else curCol.Add(newCol[i].DeepClone());
+                            continue;
+                        }
+                        existing[p.Name] = p.Value.DeepClone();
+                    }
                     existing["len"] = (int)existing["stop"] - (int)existing["start"];
                 }
                 State["seg"] = new JArray(list.OfType<JObject>().OrderBy(x => (int)x["id"]));
@@ -84,6 +104,8 @@ public class FakeWled
         var app = b.Build();
         app.UseWebSockets();
         app.MapGet("/json/info", () => Results.Text(Info().ToString(), "application/json"));
+        app.MapGet("/json/eff", () => Results.Text(new JArray(EffectNames).ToString(), "application/json"));
+        app.MapGet("/json/pal", () => Results.Text(new JArray(PaletteNames).ToString(), "application/json"));
         app.MapGet("/json/si", () => Results.Text(Full(), "application/json"));
         app.MapGet("/json/state", () => { lock (Lock) return Results.Text(State.ToString(), "application/json"); });
         app.MapGet("/presets.json", () => { lock (Lock) return Results.Text(Presets.ToString(), "application/json"); });

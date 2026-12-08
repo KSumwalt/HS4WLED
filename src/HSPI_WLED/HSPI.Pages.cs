@@ -36,6 +36,7 @@ namespace HSPI_WLED
                     case "getDevice": return Ok(DeviceDetails((string)req["key"]));
                     case "setSegment": return Ok(SetSegment((string)req["key"], (JObject)req["seg"]));
                     case "addSegment": return Ok(AddSegment((string)req["key"], (JObject)req["seg"]));
+                    case "setTimer": return Ok(SetTimer(req));
                     case "deleteSegment": return Ok(DeleteSegment((string)req["key"], (int)req["id"]));
                     case "savePreset": return Ok(SavePreset(req));
                     case "recapturePreset": return Ok(RecapturePreset((int)req["id"]));
@@ -187,6 +188,9 @@ namespace HSPI_WLED
             }
             var wledPresets = new JObject();
             foreach (var kv in conn.WledPresets.OrderBy(k => k.Key)) wledPresets[kv.Key.ToString()] = kv.Value;
+            JArray NameArray(System.Collections.Generic.Dictionary<int, string> d) =>
+                new JArray(d.OrderBy(k => k.Value, StringComparer.OrdinalIgnoreCase).Select(k => new JObject { ["id"] = k.Key, ["name"] = k.Value }));
+            var sensors = new JArray(WledCommands.Sensors(conn.Info).Select(r => new JObject { ["name"] = r.Name, ["text"] = r.Text }));
             return new JObject
             {
                 ["online"] = conn.Online,
@@ -199,6 +203,10 @@ namespace HSPI_WLED
                 ["version"] = conn.Info?["ver"],
                 ["segments"] = segs,
                 ["wledPresets"] = wledPresets,
+                ["effects"] = NameArray(conn.Effects),
+                ["palettes"] = NameArray(conn.Palettes),
+                ["timer"] = conn.State["nl"],
+                ["sensors"] = sensors,
             };
         }
 
@@ -208,6 +216,20 @@ namespace HSPI_WLED
         {
             var conn = Conn(key);
             conn.PostStateAsync(WledCommands.SegmentEdit(seg, conn.Info)).GetAwaiter().GetResult();
+            return DeviceDetails(key);
+        }
+
+        private JObject SetTimer(JObject req)
+        {
+            var key = (string)req["key"];
+            var conn = Conn(key);
+            int? tbriPct = (int?)req["tbri"];
+            var body = WledCommands.TimerBody(
+                on: (bool?)req["on"],
+                durationMinutes: (int?)req["dur"],
+                mode: (int?)req["mode"],
+                targetBri: tbriPct.HasValue ? WledCommands.PercentToBri(tbriPct.Value) : (int?)null);
+            conn.PostStateAsync(body).GetAwaiter().GetResult();
             return DeviceDetails(key);
         }
 
